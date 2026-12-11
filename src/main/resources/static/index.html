@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Student Information System</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Arial, sans-serif; background: #f3f6fb; color: #172033; }
+    header { background: #172b4d; color: white; padding: 24px max(5%, calc((100% - 1100px)/2)); }
+    header h1 { margin: 0 0 6px; font-size: 26px; }
+    header p { margin: 0; color: #d8e2f2; }
+    main { max-width: 1100px; margin: 28px auto; padding: 0 18px; }
+    .panel { background: white; border-radius: 12px; padding: 22px; margin-bottom: 22px; box-shadow: 0 3px 14px #172b4d12; }
+    h2 { margin-top: 0; font-size: 19px; }
+    form { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    input { width: 100%; padding: 11px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 14px; }
+    button { border: 0; border-radius: 7px; padding: 10px 14px; cursor: pointer; font-weight: 600; background: #2457c5; color: white; }
+    button.secondary { background: #64748b; }
+    button.danger { background: #c0392b; }
+    .actions { display: flex; gap: 7px; }
+    .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+    .toolbar input { max-width: 300px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; min-width: 650px; }
+    th, td { padding: 12px 10px; border-bottom: 1px solid #e5eaf1; text-align: left; }
+    th { color: #526078; background: #f8fafc; font-size: 13px; }
+    .message { margin: 12px 0 0; min-height: 20px; color: #176b42; }
+    .error { color: #b42318; }
+    .hint { color: #64748b; font-size: 13px; }
+    @media (max-width: 760px) { form { grid-template-columns: 1fr 1fr; } .toolbar { align-items: stretch; flex-direction: column; } }
+    @media (max-width: 460px) { form { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<header>
+  <h1>Student Information System</h1>
+  <p>Manage student records using Spring Boot, Spring Data JPA and H2 Database</p>
+</header>
+<main>
+  <section class="panel">
+    <h2 id="formTitle">Register a student</h2>
+    <form id="studentForm">
+      <input id="name" placeholder="Full name" required maxlength="100">
+      <input id="email" type="email" placeholder="Email address" required maxlength="150">
+      <input id="department" placeholder="Department" required maxlength="80">
+      <input id="age" type="number" placeholder="Age" required min="1" max="120">
+      <div class="actions">
+        <button type="submit" id="saveButton">Add student</button>
+        <button type="button" class="secondary" id="cancelButton" hidden>Cancel edit</button>
+      </div>
+    </form>
+    <p id="message" class="message" role="status"></p>
+  </section>
+
+  <section class="panel">
+    <div class="toolbar">
+      <h2>Student records</h2>
+      <input id="search" placeholder="Search by name, email or department">
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Department</th><th>Age</th><th>Actions</th></tr></thead>
+        <tbody id="studentRows"><tr><td colspan="6">Loading records...</td></tr></tbody>
+      </table>
+    </div>
+    <p class="hint">Use Edit to update a record or Delete to remove it.</p>
+  </section>
+</main>
+<script>
+  const api = '/api/students';
+  let students = [];
+  let editingId = null;
+  const form = document.getElementById('studentForm');
+  const message = document.getElementById('message');
+
+  function showMessage(text, isError = false) {
+    message.textContent = text;
+    message.className = isError ? 'message error' : 'message';
+  }
+
+  async function request(url, options = {}) {
+    const response = await fetch(url, {
+      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+      ...options
+    });
+    if (!response.ok) {
+      let detail = `Request failed (${response.status})`;
+      try {
+        const body = await response.json();
+        detail = body.detail || body.message || body.title || detail;
+      } catch (_) { }
+      throw new Error(detail);
+    }
+    if (response.status === 204) return null;
+    return response.json();
+  }
+
+  async function loadStudents() {
+    try {
+      students = await request(api);
+      renderStudents();
+    } catch (error) {
+      document.getElementById('studentRows').innerHTML =
+        `<tr><td colspan="6">${escapeHtml(error.message)}</td></tr>`;
+    }
+  }
+
+  function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, c =>
+      ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function renderStudents() {
+    const query = document.getElementById('search').value.toLowerCase();
+    const filtered = students.filter(s =>
+      [s.name, s.email, s.department, s.id].some(v => String(v ?? '').toLowerCase().includes(query)));
+    const rows = document.getElementById('studentRows');
+    if (!filtered.length) {
+      rows.innerHTML = '<tr><td colspan="6">No student records found.</td></tr>';
+      return;
+    }
+    rows.innerHTML = filtered.map(s => `
+      <tr>
+        <td>${s.id}</td><td>${escapeHtml(s.name)}</td><td>${escapeHtml(s.email)}</td>
+        <td>${escapeHtml(s.department)}</td><td>${s.age}</td>
+        <td><div class="actions">
+          <button type="button" onclick="editStudent(${s.id})">Edit</button>
+          <button type="button" class="danger" onclick="deleteStudent(${s.id})">Delete</button>
+        </div></td>
+      </tr>`).join('');
+  }
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const student = {
+      name: document.getElementById('name').value.trim(),
+      email: document.getElementById('email').value.trim(),
+      department: document.getElementById('department').value.trim(),
+      age: Number(document.getElementById('age').value)
+    };
+    try {
+      if (editingId === null) {
+        await request(api, { method: 'POST', body: JSON.stringify(student) });
+        showMessage('Student registered successfully.');
+      } else {
+        await request(`${api}/${editingId}`, { method: 'PUT', body: JSON.stringify(student) });
+        showMessage('Student updated successfully.');
+      }
+      resetForm();
+      await loadStudents();
+    } catch (error) { showMessage(error.message, true); }
+  });
+
+  function editStudent(id) {
+    const s = students.find(item => item.id === id);
+    if (!s) return;
+    editingId = id;
+    document.getElementById('name').value = s.name;
+    document.getElementById('email').value = s.email;
+    document.getElementById('department').value = s.department || '';
+    document.getElementById('age').value = s.age;
+    document.getElementById('formTitle').textContent = `Edit student #${id}`;
+    document.getElementById('saveButton').textContent = 'Save changes';
+    document.getElementById('cancelButton').hidden = false;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function deleteStudent(id) {
+    if (!confirm(`Delete student #${id}?`)) return;
+    try {
+      await request(`${api}/${id}`, { method: 'DELETE' });
+      showMessage('Student deleted successfully.');
+      if (editingId === id) resetForm();
+      await loadStudents();
+    } catch (error) { showMessage(error.message, true); }
+  }
+
+  function resetForm() {
+    form.reset();
+    editingId = null;
+    document.getElementById('formTitle').textContent = 'Register a student';
+    document.getElementById('saveButton').textContent = 'Add student';
+    document.getElementById('cancelButton').hidden = true;
+  }
+
+  document.getElementById('cancelButton').addEventListener('click', resetForm);
+  document.getElementById('search').addEventListener('input', renderStudents);
+  loadStudents();
+</script>
+</body>
+</html>
